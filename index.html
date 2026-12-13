@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Cartes">
+<title>Cartes à lettres mélangées</title>
+<link href="https://fonts.googleapis.com/css2?family=Andika&family=Playwrite+FR+Moderne&display=swap" rel="stylesheet">
+<style>
+:root{--v:#d8232a;--c:#1f4fa8;--vert:#4bae72;--bleu:#5b86c4;--cursive:'Playwrite FR Moderne',cursive;--script:'Andika',Arial,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;font-family:var(--script);background:#e9eef2;color:#1d2a36}
+dialog.outils:not([open]){display:none}
+.outils{background:#fff;padding:16px 20px;display:grid;gap:12px;max-width:1122px;margin:0 auto}
+h1{margin:0;font-size:1.4rem}
+textarea{width:100%;font:1rem var(--script);padding:8px}
+.ligne{display:flex;flex-wrap:wrap;gap:14px;align-items:center}
+button{font:1rem var(--script);padding:8px 16px;border:1px solid var(--c);border-radius:6px;background:#fff;color:var(--c);cursor:pointer}
+button.p{background:var(--c);color:#fff}
+#etat{margin:0;color:#a15c00}
+#pages{overflow-x:auto;padding:16px}
+.page{width:210mm;height:296mm;margin:0 auto 16px;background:#fff;padding:8mm;display:grid;grid-template-columns:repeat(2,1fr);grid-template-rows:repeat(3,1fr);gap:3mm}
+.carte{border:.7mm solid var(--vert);display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:0;min-height:0;overflow:hidden;padding:2mm;white-space:nowrap}
+.bleue{border-color:var(--bleu)}
+.image{flex:1;min-height:0;width:100%;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.image img{max-width:80%;max-height:100%;object-fit:contain}
+.image span{font-size:.85rem;color:#777;white-space:normal;text-align:center}
+.melange{font-family:var(--cursive);font-size:20pt;line-height:2.4}
+.mot{display:block;line-height:2.2;font-size:32pt}
+.cur{font-family:var(--cursive);font-size:28pt}
+.t{color:#222;font-feature-settings:"calt" 1,"liga" 1,"clig" 1,"kern" 1;text-rendering:optimizeLegibility;letter-spacing:0}
+.v{color:var(--v)}.c{color:var(--c)}.m{color:#999}
+::highlight(v){color:#d8232a}::highlight(c){color:#1f4fa8}::highlight(m){color:#999}
+dialog{width:min(680px,94vw);border:1px solid var(--c);border-radius:8px;padding:16px}
+#res{display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:8px;max-height:45vh;overflow:auto;margin:12px 0}
+#res button{padding:4px}#res img{width:100%;display:block}
+#q{font:1rem var(--script);padding:8px;flex:1}
+dialog[open].survol{background:#e5eefb}
+@page{size:A4 portrait;margin:8mm}
+@media print{.page{width:190mm!important;height:265mm!important;padding:0!important}body{background:#fff}.outils{display:none}#pages{padding:0;overflow:visible}.page{margin:0;break-after:page}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+</style>
+</head>
+<body>
+<div class="outils">
+  <h1>Cartes à lettres mélangées</h1>
+  <label for="liste">Un mot par ligne (avec ou sans article). Les lettres muettes vont entre parenthèses : abrico(t)</label>
+  <textarea id="liste" rows="6">fenêtr(e)
+abrico(t)
+salad(e)
+brocoli
+légum(e)
+calamar</textarea>
+  <div class="ligne">
+    <button class="p" id="creer">Créer les cartes</button>
+    <button id="muettes">Proposer les lettres muettes</button>
+    <label>Cadre 1 <input type="color" id="cadre1" value="#4bae72"></label>
+    <label>Cadre 2 <input type="color" id="cadre2" value="#5b86c4"></label>
+    <button id="meler">Remélanger les lettres</button>
+    <button id="imprimer">Imprimer ou enregistrer en PDF</button>
+    <label><input type="checkbox" id="couleurs" checked> Voyelles en rouge, consonnes en bleu</label>
+    <label>Police cursive de l’ordinateur (Belle Allure…) <input type="file" id="police" accept=".ttf,.otf,.woff,.woff2"></label>
+  </div>
+  <p>Pour changer une image, cliquez dessus (ARASAAC, Flaticon ou un fichier). Pictogrammes ARASAAC (Sergio Palao, Gouvernement d’Aragon, licence CC BY-NC-SA).</p>
+  <p id="etat" role="status"></p>
+</div>
+<div id="pages"></div>
+<input type="file" id="photo" accept="image/*" hidden>
+<dialog id="choix" class="outils" aria-labelledby="titre">
+  <h1 id="titre">Choisir une image</h1>
+  <div class="ligne"><input id="q" aria-label="Mot à chercher"><button class="p" id="ara">Chercher sur ARASAAC</button></div>
+  <div id="res" aria-live="polite"></div>
+  <div class="ligne"><button id="free">Chercher sur Flaticon</button><button id="fichier">Choisir un fichier</button><button id="fermer">Fermer</button></div>
+  <p>Image de Flaticon : téléchargez-la puis choisissez le fichier, ou copiez-la et collez-la ici (Cmd+V ou Ctrl+V). Vous pouvez aussi la glisser dans cette fenêtre.</p>
+</dialog>
+<script>
+const $=id=>document.getElementById(id);
+const images={}, melanges={};
+let cible=null;
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function lire(ligne){
+  let t='',d=false;const mu=[];
+  for(const c of ligne){if(c==='(')d=true;else if(c===')')d=false;else{mu[t.length]=d;t+=c}}
+  return{t,mu};
+}
+function teinte(l,muette){
+  const b=l.normalize('NFD')[0].toLowerCase();
+  if(!/[a-zœæ]/.test(b))return '';
+  if(muette)return 'm';
+  if(!$('couleurs').checked)return '';
+  return 'aeiouyœæ'.includes(b)?'v':'c';
+}
+// Le mot reste un seul bloc de texte : la cursive garde ses liaisons
+const bloc=(t,mu,classe='')=>`<span class="t ${classe}" data-mu="${[...t].map((_,i)=>mu[i]?1:0).join('')}">${esc(t)}</span>`;
+function peindre(){
+  const zones={v:[],c:[],m:[]};
+  document.querySelectorAll('.carte span.t').forEach(e=>{
+    const texte=e.textContent,mu=e.dataset.mu;
+    if(window.Highlight&&CSS.highlights){
+      const n=e.firstChild;
+      for(let i=0;i<texte.length;i++){
+        const k=teinte(texte[i],mu[i]==='1');if(!k)continue;
+        const r=new Range();r.setStart(n,i);r.setEnd(n,i+1);zones[k].push(r);
+      }
+    }else e.innerHTML=[...texte].map((l,i)=>`<span class="${teinte(l,mu[i]==='1')}">${esc(l)}</span>`).join('');
+  });
+  if(window.Highlight&&CSS.highlights)for(const k in zones)CSS.highlights.set(k,new Highlight(...zones[k]));
+}
+function deviner(m){
+  if(/[()]/.test(m))return m;
+  return m.split(' ').map(x=>{
+    if(x.length<3||/^(les|des)$/i.test(x))return x;
+    x=x.replace(/(?<![cps])h/gi,'($&)');
+    return x.replace(/(es|[estdxp])$|(?<=..e)r$/i,'($&)');
+  }).join(' ');
+}
+const sansArticle=m=>m.replace(/^(le |la |les |un |une |des |l['’])/i,'');
+function melanger({t,mu}){
+  const debut=t.length-sansArticle(t).length;
+  const o=[...t].map((l,i)=>({l:l.toLowerCase(),m:mu[i]})).slice(debut).filter(x=>/\p{L}/u.test(x.l));
+  const a=[...o],txt=v=>v.map(x=>x.l).join('');
+  for(let essai=0;essai<20;essai++){
+    for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}
+    if(txt(a)!==txt(o))break;
+  }
+  const masque=[];a.forEach((x,i)=>masque[i*4]=x.m);
+  return{t:a.map(x=>x.l).join(' - '),mu:masque};
+}
+const mots=()=>$('liste').value.split('\n').map(s=>s.trim().normalize('NFC')).filter(Boolean);
+async function chercher(ligne){
+  const mot=lire(ligne).t;
+  if(mot in images)return;
+  const q=encodeURIComponent(sansArticle(mot).toLowerCase());
+  try{
+    let r=await fetch(`https://api.arasaac.org/api/pictograms/fr/bestsearch/${q}`);
+    if(!r.ok||!(await r.clone().json()).length) r=await fetch(`https://api.arasaac.org/api/pictograms/fr/search/${q}`);
+    const d=r.ok?await r.json():[];
+    if(d.length&&!images[mot]) images[mot]=`https://static.arasaac.org/pictograms/${d[0]._id}/${d[0]._id}_500.png`;
+  }catch(e){$('etat').textContent='Images introuvables : vérifiez la connexion, ou cliquez sur une case pour ajouter la vôtre.'}
+}
+function ajuster(){
+  document.querySelectorAll('.carte span.t').forEach(e=>{
+    const max=e.closest('.carte').clientWidth-14;
+    let s=parseFloat(getComputedStyle(e).fontSize);
+    while(e.getBoundingClientRect().width>max&&s>8){e.style.fontSize=(--s)+'px'}
+  });
+}
+function afficher(){
+  const l=mots();let h='';
+  for(let p=0;p<l.length;p+=3){
+    h+='<div class="page">';
+    l.slice(p,p+3).forEach((ligne,i)=>{
+      const cl=i%2?'carte bleue':'carte',w=lire(ligne),m=w.t;
+      melanges[ligne]??=melanger(w);
+      const x=melanges[ligne];
+      const img=images[m]?`<img src="${images[m]}" alt="${esc(m)}">`:'<span>Cliquez pour ajouter une image</span>';
+      h+=`<div class="${cl}"><div class="image" data-mot="${esc(m)}">${img}</div><div class="melange">${bloc(x.t,x.mu)}</div></div>
+      <div class="${cl}"><div class="mot">${bloc(m.toLocaleUpperCase('fr'),w.mu)}</div><div class="mot">${bloc(m,w.mu)}</div><div class="mot">${bloc(m,w.mu,'cur')}</div></div>`;
+    });
+    h+='</div>';
+  }
+  $('pages').innerHTML=h;
+  peindre();
+  document.fonts.ready.then(ajuster);
+}
+async function creer(){
+  $('etat').textContent='';
+  afficher();
+  await Promise.all(mots().map(chercher));
+  afficher();
+}
+$('creer').onclick=creer;
+$('couleurs').onchange=afficher;
+$('muettes').onclick=()=>{$('liste').value=mots().map(deviner).join('\n');noter('liste',$('liste').value);creer()};
+$('meler').onclick=()=>{for(const m in melanges)delete melanges[m];afficher()};
+$('imprimer').onclick=()=>window.print();
+$('pages').onclick=e=>{const z=e.target.closest('.image');if(z)ouvrir(z.dataset.mot)};
+$('photo').onchange=e=>{const f=e.target.files[0];if(!f)return;prendre(f);e.target.value=''};
+$('police').onchange=e=>{
+  const f=e.target.files[0];if(!f)return;
+  const r=new FileReader();
+  r.onload=async()=>{
+    try{await utiliserPolice(`url(${r.result})`);noter('police',r.result)}
+    catch(err){$('etat').textContent='Ce fichier de police ne peut pas être lu. Essayez un fichier .ttf ou .otf.'}
+  };
+  r.readAsDataURL(f);
+};
+// Réglages gardés sur l'appareil
+const lireReglage=k=>{try{return localStorage.getItem('cartes-'+k)}catch(e){return null}};
+const noter=(k,v)=>{try{localStorage.setItem('cartes-'+k,v)}catch(e){$('etat').textContent='Ce réglage n’a pas pu être gardé sur cet appareil.'}};
+for(const [id,v] of [['cadre1','--vert'],['cadre2','--bleu']]){
+  const appliquer=()=>document.documentElement.style.setProperty(v,$(id).value);
+  $(id).value=lireReglage(id)||$(id).value;appliquer();
+  $(id).oninput=()=>{appliquer();noter(id,$(id).value)};
+}
+$('liste').value=lireReglage('liste')||$('liste').value;
+$('liste').addEventListener('input',()=>noter('liste',$('liste').value));
+async function utiliserPolice(source){
+  const pol=new FontFace('Perso',source);await pol.load();document.fonts.add(pol);
+  document.documentElement.style.setProperty('--cursive',"'Perso',cursive");afficher();
+}
+function garder(src){images[cible]=src;$('choix').close();afficher()}
+function prendre(f){
+  if(!f||!f.type.startsWith('image/'))return;
+  const r=new FileReader();r.onload=()=>garder(r.result);r.readAsDataURL(f);
+}
+async function arasaac(){
+  const q=$('q').value.trim();if(!q)return;
+  $('res').textContent='Recherche…';
+  try{
+    const r=await fetch(`https://api.arasaac.org/api/pictograms/fr/search/${encodeURIComponent(q.toLowerCase())}`);
+    const d=r.ok?await r.json():[];
+    $('res').innerHTML=d.slice(0,30).map(x=>`<button aria-label="Pictogramme ${x._id}"><img src="https://static.arasaac.org/pictograms/${x._id}/${x._id}_500.png" alt=""></button>`).join('')||'Aucun pictogramme. Essayez un autre mot.';
+  }catch(e){$('res').textContent='ARASAAC ne répond pas. Vérifiez la connexion.'}
+}
+function ouvrir(mot){cible=mot;$('q').value=sansArticle(mot);$('choix').showModal();arasaac()}
+$('ara').onclick=arasaac;
+$('q').onkeydown=e=>{if(e.key==='Enter')arasaac()};
+$('res').onclick=e=>{const b=e.target.closest('button');if(b)garder(b.querySelector('img').src)};
+$('free').onclick=()=>window.open('https://www.flaticon.com/search?word='+encodeURIComponent($('q').value),'_blank');
+$('fichier').onclick=()=>$('photo').click();
+$('fermer').onclick=()=>$('choix').close();
+$('choix').onpaste=e=>{const i=[...e.clipboardData.items].find(x=>x.type.startsWith('image/'));if(i){e.preventDefault();prendre(i.getAsFile())}};
+$('choix').ondragover=e=>{e.preventDefault();$('choix').classList.add('survol')};
+$('choix').ondragleave=()=>$('choix').classList.remove('survol');
+$('choix').ondrop=e=>{e.preventDefault();$('choix').classList.remove('survol');prendre(e.dataTransfer.files[0])};
+if(lireReglage('police'))utiliserPolice(`url(${lireReglage('police')})`).catch(()=>{});
+creer();
+</script>
+</body>
+</html>
